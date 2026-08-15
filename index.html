@@ -1,8 +1,11 @@
+<!DOCTYPE html>
 <html lang="nl">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mijn Videokanaal - Inloggen</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
     <style>
         body {
@@ -55,24 +58,75 @@
         button:hover {
             background: #333;
         }
+
+        #melding {
+            margin-top: 15px;
+            color: #c00;
+        }
     </style>
 </head>
 
 <body>
 
-    <div class="login-box">
+<div class="login-box">
 
-        <h1>Mijn Videokanaal</h1>
+    <h1>Mijn Videokanaal</h1>
 
-        <p>Log in om uw video's te bekijken.</p>
+    <p>Log in om uw video's te bekijken.</p>
 
-        <input type="text" placeholder="Gebruikersnaam">
+    <input
+        type="email"
+        id="email"
+        placeholder="E-mailadres"
+    >
 
-        <input type="password" placeholder="Wachtwoord">
+    <input
+        type="password"
+        id="password"
+        placeholder="Wachtwoord"
+    >
 
-        <button>Inloggen</button>
+    <button onclick="inloggen()">Inloggen</button>
 
-    </div>
+    <div id="melding"></div>
+
+</div>
+
+<script>
+    const SUPABASE_URL = "https://daqdsshqbzosahwtkitv.supabase.co";
+
+    const SUPABASE_KEY = sb_publishable_Mwy9xJ3Fib7Md-IvEdinwg_7JbcB3tC;
+
+    const { createClient } = supabase;
+
+    const supabaseClient = createClient(
+        SUPABASE_URL,
+        SUPABASE_KEY
+    );
+
+    async function inloggen() {
+
+        const email = document.getElementById("email").value;
+        const password = document.getElementById("password").value;
+        const melding = document.getElementById("melding");
+
+        melding.textContent = "Even controleren...";
+
+        const { data, error } =
+            await supabaseClient.auth.signInWithPassword({
+                email: email,
+                password: password
+            });
+
+        if (error) {
+            melding.textContent =
+                "E-mailadres of wachtwoord is niet juist.";
+            return;
+        }
+
+        window.location.href = "video.html";
+    }
+</script>
 
 </body>
 </html>
