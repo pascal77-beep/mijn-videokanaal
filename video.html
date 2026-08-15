@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mijn Videokanaal</title>
+</head>
+
+<body>
+
+    <h1>Mijn Videokanaal</h1>
+
+    <p>U bent succesvol ingelogd.</p>
+
+    <button onclick="uitloggen()">Uitloggen</button>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <script>
+        const SUPABASE_URL =
+            "https://daqdsshqbzosahwtkitv.supabase.co";
+
+        const SUPABASE_KEY =
+            sb_publishable_Mwy9xJ3Fib7Md-IvEdinwg_7JbcB3tC;
+
+        const { createClient } = supabase;
+
+        const supabaseClient =
+            createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        async function uitloggen() {
+            await supabaseClient.auth.signOut();
+            window.location.href = "index.html";
+        }
+    </script>
+
+</body>
+</html>
