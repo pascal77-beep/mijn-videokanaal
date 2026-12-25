@@ -1,131 +1,197 @@
+
 <!DOCTYPE html>
 <html lang="nl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mijn Videokanaal - Inloggen</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mijn Videokanaal - Inloggen</title>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background: #f2f2f2;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-            margin: 0;
-        }
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f2f2f2;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
 
-        .login-box {
-            background: white;
-            padding: 40px;
-            border-radius: 12px;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-            width: 320px;
-            text-align: center;
-        }
+    .container {
+      background: white;
+      padding: 30px;
+      border-radius: 12px;
+      width: 320px;
+      max-width: calc(100% - 60px);
+      text-align: center;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.1);
+    }
 
-        h1 {
-            margin-bottom: 10px;
-        }
+    input, button {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px;
+      margin-top: 12px;
+      font-size: 15px;
+    }
 
-        p {
-            color: #666;
-        }
+    button {
+      background: #1769aa;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+    }
 
-        input {
-            width: 100%;
-            padding: 12px;
-            margin: 8px 0;
-            box-sizing: border-box;
-            border: 1px solid #ccc;
-            border-radius: 6px;
-        }
+    button.secondary {
+      background: #555;
+    }
 
-        button {
-            width: 100%;
-            padding: 12px;
-            margin-top: 15px;
-            border: none;
-            border-radius: 6px;
-            background: #000;
-            color: white;
-            cursor: pointer;
-        }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
 
-        button:hover {
-            background: #333;
-        }
-
-        #melding {
-            margin-top: 15px;
-            color: #c00;
-        }
-    </style>
+    #melding {
+      margin-top: 18px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+  </style>
 </head>
 
 <body>
 
-<div class="login-box">
+<div class="container">
+  <h2>Mijn Videokanaal</h2>
+  <p>Log in om uw video's te bekijken.</p>
 
-    <h1>Mijn Videokanaal</h1>
+  <input
+    type="email"
+    id="email"
+    placeholder="E-mailadres"
+    autocomplete="username"
+    required
+  >
 
-    <p>Log in om uw video's te bekijken.</p>
+  <input
+    type="password"
+    id="password"
+    placeholder="Wachtwoord"
+    autocomplete="current-password"
+    required
+  >
 
-    <input
-        type="email"
-        id="email"
-        placeholder="E-mailadres"
-    >
+  <button id="loginButton" onclick="inloggen()">
+    Inloggen
+  </button>
 
-    <input
-        type="password"
-        id="password"
-        placeholder="Wachtwoord"
-    >
+  <button
+    class="secondary"
+    id="resetButton"
+    onclick="wachtwoordVergeten()"
+  >
+    Wachtwoord vergeten?
+  </button>
 
-    <button onclick="inloggen()">Inloggen</button>
-
-    <div id="melding"></div>
-
+  <div id="melding" role="status"></div>
 </div>
 
 <script>
-    const SUPABASE_URL = "https://daqdsshqbzosahwtkitv.supabase.co";
+  const SUPABASE_URL =
+    "https://daqdsshqbzosahwtkitv.supabase.co";
 
-    const SUPABASE_KEY = "sb_publishable_Mwy9xJ3Fib7Md-IvEdinwg_7JbcB3tC";
+  const SUPABASE_KEY =
+    "sb_publishable_Mwy9xJ3Fib7Md-IvEdinwg_7JbcB3tC";
 
-    const { createClient } = supabase;
+  const supabaseClient = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY
+  );
 
-    const supabaseClient = createClient(
-        SUPABASE_URL,
-        SUPABASE_KEY
-    );
+  const melding = document.getElementById("melding");
 
-    async function inloggen() {
+  async function inloggen() {
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    const button = document.getElementById("loginButton");
 
-        const email = document.getElementById("email").value;
-        const password = document.getElementById("password").value;
-        const melding = document.getElementById("melding");
-
-        melding.textContent = "Even controleren...";
-
-        const { data, error } =
-            await supabaseClient.auth.signInWithPassword({
-                email: email,
-                password: password
-            });
-
-        if (error) {
-            melding.textContent =
-                "E-mailadres of wachtwoord is niet juist.";
-            return;
-        }
-
-        window.location.href = "video.html";
+    if (!email || !password) {
+      melding.textContent =
+        "Vul je e-mailadres en wachtwoord in.";
+      return;
     }
+
+    button.disabled = true;
+    melding.textContent = "Bezig met inloggen...";
+
+    try {
+      const { error } =
+        await supabaseClient.auth.signInWithPassword({
+          email,
+          password
+        });
+
+      if (error) {
+        melding.textContent =
+          "Inloggen mislukt: " + error.message;
+        return;
+      }
+
+      window.location.href = "video.html";
+
+    } catch (error) {
+      melding.textContent =
+        "Er is een onverwachte fout opgetreden.";
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function wachtwoordVergeten() {
+    const email = document.getElementById("email").value.trim();
+    const button = document.getElementById("resetButton");
+
+    if (!email) {
+      melding.textContent =
+        "Vul eerst je e-mailadres in.";
+      document.getElementById("email").focus();
+      return;
+    }
+
+    button.disabled = true;
+    melding.textContent =
+      "Herstelmail wordt aangevraagd...";
+
+    try {
+      const { error } =
+        await supabaseClient.auth.resetPasswordForEmail(
+          email,
+          {
+            redirectTo:
+              "https://mijn-videokanaal.vercel.app/reset-password.html"
+          }
+        );
+
+      if (error) {
+        melding.textContent =
+          "Fout bij aanvragen: " + error.message;
+        return;
+      }
+
+      melding.textContent =
+        "Als dit e-mailadres geregistreerd is, " +
+        "ontvang je een herstelmail. Controleer je mailbox.";
+
+    } catch (error) {
+      melding.textContent =
+        "Er is een onverwachte fout opgetreden.";
+    } finally {
+      button.disabled = false;
+    }
+  }
 </script>
 
 </body>
