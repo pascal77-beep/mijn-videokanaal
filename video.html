@@ -62,10 +62,6 @@
       overflow-wrap: anywhere;
     }
 
-    .video-item button {
-      margin-top: 8px;
-    }
-
     .section {
       margin-top: 25px;
       padding-top: 15px;
@@ -84,6 +80,41 @@
       color: #666;
       font-size: 13px;
     }
+
+    #progressArea {
+      display: none;
+      margin-top: 20px;
+      padding: 15px;
+      background: #f5f5f5;
+      border-radius: 8px;
+    }
+
+    .progressBackground {
+      width: 100%;
+      height: 22px;
+      background: #ddd;
+      border-radius: 20px;
+      overflow: hidden;
+      margin: 12px 0;
+    }
+
+    #progressBar {
+      width: 0%;
+      height: 100%;
+      background: #16a34a;
+      transition: width 0.2s;
+    }
+
+    #progressPercent {
+      font-size: 22px;
+      font-weight: bold;
+      color: #1769aa;
+    }
+
+    #progressDetails {
+      font-size: 13px;
+      color: #555;
+    }
   </style>
 </head>
 
@@ -101,19 +132,13 @@
 
     <p>Selecteer een videobestand.</p>
 
-    <input
-      type="file"
-      id="videoFile"
-      accept=".mp4,.mkv,.webm"
-    >
+    <input type="file" id="videoFile" accept=".mp4,.mkv,.webm">
 
     <button id="uploadVideoButton" onclick="uploadBestand('video')">
       Video uploaden
     </button>
 
-    <p class="small">
-      Ondersteunde formaten: MP4, MKV en WebM.
-    </p>
+    <p class="small">Ondersteund: MP4, MKV en WebM.</p>
   </div>
 
   <div class="section">
@@ -121,11 +146,7 @@
 
     <p>Selecteer een SRT-bestand.</p>
 
-    <input
-      type="file"
-      id="subtitleFile"
-      accept=".srt"
-    >
+    <input type="file" id="subtitleFile" accept=".srt">
 
     <button id="uploadSubtitleButton" onclick="uploadBestand('subtitle')">
       Ondertitels uploaden
@@ -135,6 +156,17 @@
       Gebruik dezelfde bestandsnaam als de video.
       Bijvoorbeeld film.mp4 en film.srt.
     </p>
+  </div>
+
+  <div id="progressArea">
+    <strong id="progressFilename">Upload bezig...</strong>
+
+    <div class="progressBackground">
+      <div id="progressBar"></div>
+    </div>
+
+    <div id="progressPercent">0%</div>
+    <p id="progressDetails">0 MB van 0 MB verzonden</p>
   </div>
 
   <div class="section">
@@ -194,6 +226,11 @@ async function controleerLogin() {
   return true;
 }
 
+async function uitloggen() {
+  await supabaseClient.auth.signOut();
+  window.location.href = "index.html";
+}
+
 async function apiAanvraag(gegevens) {
   const geldig = await controleerLogin();
 
@@ -219,11 +256,6 @@ async function apiAanvraag(gegevens) {
   return result;
 }
 
-async function uitloggen() {
-  await supabaseClient.auth.signOut();
-  window.location.href = "index.html";
-}
-
 function bestandstype(bestand) {
   const naam = bestand.name.toLowerCase();
 
@@ -233,6 +265,57 @@ function bestandstype(bestand) {
   if (naam.endsWith(".srt")) return "application/x-subrip";
 
   return null;
+}
+
+function uploadMetVoortgang(url, bestand, type) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+
+    xhr.open("PUT", url, true);
+    xhr.setRequestHeader("Content-Type", type);
+
+    xhr.upload.addEventListener("progress", event => {
+      if (!event.lengthComputable) return;
+
+      const percentage = Math.round(
+        (event.loaded / event.total) * 100
+      );
+
+      const verzonden = (event.loaded / 1048576).toFixed(2);
+      const totaal = (event.total / 1048576).toFixed(2);
+
+      document.getElementById("progressBar").style.width =
+        percentage + "%";
+
+      document.getElementById("progressPercent").textContent =
+        percentage + "%";
+
+      document.getElementById("progressDetails").textContent =
+        verzonden + " MB van " + totaal + " MB verzonden";
+    });
+
+    xhr.addEventListener("load", () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        reject(new Error(
+          "Upload mislukt. HTTP-status: " + xhr.status
+        ));
+      }
+    });
+
+    xhr.addEventListener("error", () => {
+      reject(new Error(
+        "Verbindingsfout tijdens upload. Controleer de R2 CORS-instellingen."
+      ));
+    });
+
+    xhr.addEventListener("abort", () => {
+      reject(new Error("Upload afgebroken."));
+    });
+
+    xhr.send(bestand);
+  });
 }
 
 async function uploadBestand(soort) {
@@ -255,13 +338,26 @@ async function uploadBestand(soort) {
 
   const type = bestandstype(bestand);
 
-  if (!type || (isVideo && type === "application/x-subrip") ||
+  if (!type ||
+      (isVideo && type === "application/x-subrip") ||
       (!isVideo && type !== "application/x-subrip")) {
     melding("Dit bestandstype is niet toegestaan.");
     return;
   }
 
   button.disabled = true;
+
+  const progressArea = document.getElementById("progressArea");
+  progressArea.style.display = "block";
+
+  document.getElementById("progressFilename").textContent =
+    bestand.name;
+
+  document.getElementById("progressBar").style.width = "0%";
+  document.getElementById("progressPercent").textContent = "0%";
+
+  document.getElementById("progressDetails").textContent =
+    "0 MB van " + (bestand.size / 1048576).toFixed(2) + " MB verzonden";
 
   try {
     melding("Upload wordt voorbereid...");
@@ -272,21 +368,12 @@ async function uploadBestand(soort) {
       contentType: type
     });
 
-    melding("Bestand wordt naar Cloudflare R2 geüpload...");
+    melding("Bestand wordt geüpload...");
 
-    const response = await fetch(result.uploadUrl, {
-      method: "PUT",
-      headers: {
-        "Content-Type": type
-      },
-      body: bestand
-    });
+    await uploadMetVoortgang(result.uploadUrl, bestand, type);
 
-    if (!response.ok) {
-      throw new Error(
-        "Upload mislukt. Controleer de R2 CORS-instellingen."
-      );
-    }
+    document.getElementById("progressBar").style.width = "100%";
+    document.getElementById("progressPercent").textContent = "100%";
 
     melding("Bestand succesvol geüpload: " + bestand.name);
 
@@ -394,7 +481,6 @@ async function speelVideo(file) {
       }
 
       let srt = await response.text();
-
       srt = srt.replace(/^\uFEFF/, "");
 
       const vtt = "WEBVTT\n\n" +
