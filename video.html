@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="nl">
 <head>
@@ -17,7 +18,7 @@
     }
 
     .container {
-      max-width: 900px;
+      max-width: 950px;
       margin: auto;
       background: white;
       padding: 25px;
@@ -30,10 +31,10 @@
       background: #1769aa;
       color: white;
       border: 0;
-      padding: 12px 18px;
+      padding: 11px 16px;
       border-radius: 5px;
       cursor: pointer;
-      margin: 5px 0;
+      margin: 5px 3px;
     }
 
     button:disabled {
@@ -50,24 +51,44 @@
 
     video {
       width: 100%;
-      max-height: 500px;
+      max-height: 520px;
       background: black;
       margin-top: 15px;
     }
 
+    .video-item {
+      padding: 13px;
+      border-bottom: 1px solid #ddd;
+      overflow-wrap: anywhere;
+    }
+
+    .video-item button {
+      margin-top: 8px;
+    }
+
+    .section {
+      margin-top: 25px;
+      padding-top: 15px;
+      border-top: 1px solid #ddd;
+    }
+
     #message {
       margin-top: 15px;
+      padding: 10px;
+      background: #f5f5f5;
+      border-radius: 5px;
       white-space: pre-wrap;
     }
 
-    .video-item {
-      padding: 12px;
-      border-bottom: 1px solid #ddd;
+    .small {
+      color: #666;
+      font-size: 13px;
     }
   </style>
 </head>
 
 <body>
+
 <div class="container">
 
   <h1>Mijn Videokanaal</h1>
@@ -75,28 +96,66 @@
 
   <button onclick="uitloggen()">Uitloggen</button>
 
-  <hr>
+  <div class="section">
+    <h2>Video uploaden</h2>
 
-  <h2>Video uploaden</h2>
-  <input type="file" id="videoFile" accept="video/mp4,video/webm,video/x-matroska">
+    <p>Selecteer een videobestand.</p>
 
-  <button id="uploadButton" onclick="uploadVideo()">
-    Video uploaden
-  </button>
+    <input
+      type="file"
+      id="videoFile"
+      accept=".mp4,.mkv,.webm"
+    >
 
-  <hr>
+    <button id="uploadVideoButton" onclick="uploadBestand('video')">
+      Video uploaden
+    </button>
 
-  <h2>Mijn video's</h2>
-  <button onclick="laadVideos()">Vernieuwen</button>
-
-  <div id="videoList">
-    De videolijst wordt voorbereid.
+    <p class="small">
+      Ondersteunde formaten: MP4, MKV en WebM.
+    </p>
   </div>
 
-  <h2>Videospeler</h2>
-  <video id="player" controls playsinline></video>
+  <div class="section">
+    <h2>Ondertitels uploaden</h2>
 
-  <div id="message"></div>
+    <p>Selecteer een SRT-bestand.</p>
+
+    <input
+      type="file"
+      id="subtitleFile"
+      accept=".srt"
+    >
+
+    <button id="uploadSubtitleButton" onclick="uploadBestand('subtitle')">
+      Ondertitels uploaden
+    </button>
+
+    <p class="small">
+      Gebruik dezelfde bestandsnaam als de video.
+      Bijvoorbeeld film.mp4 en film.srt.
+    </p>
+  </div>
+
+  <div class="section">
+    <h2>Mijn video's</h2>
+
+    <button onclick="laadVideos()">Lijst vernieuwen</button>
+
+    <div id="videoList">Video's worden geladen...</div>
+  </div>
+
+  <div class="section">
+    <h2>Videospeler</h2>
+
+    <p id="currentVideo">Nog geen video geselecteerd.</p>
+
+    <video id="player" controls playsinline></video>
+
+    <p class="small" id="subtitleInfo"></p>
+  </div>
+
+  <div id="message">Verbinden met je videokanaal...</div>
 
 </div>
 
@@ -113,8 +172,15 @@ const supabaseClient =
   createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const message = document.getElementById("message");
+const player = document.getElementById("player");
 
 let accessToken = null;
+let bestanden = [];
+let subtitleObjectUrl = null;
+
+function melding(tekst) {
+  message.textContent = tekst;
+}
 
 async function controleerLogin() {
   const { data, error } = await supabaseClient.auth.getSession();
@@ -128,93 +194,251 @@ async function controleerLogin() {
   return true;
 }
 
+async function apiAanvraag(gegevens) {
+  const geldig = await controleerLogin();
+
+  if (!geldig) {
+    throw new Error("Je bent niet ingelogd.");
+  }
+
+  const response = await fetch("/api/r2", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + accessToken
+    },
+    body: JSON.stringify(gegevens)
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.error || "Er is een fout opgetreden.");
+  }
+
+  return result;
+}
+
 async function uitloggen() {
   await supabaseClient.auth.signOut();
   window.location.href = "index.html";
 }
 
-async function uploadVideo() {
-  if (!await controleerLogin()) return;
+function bestandstype(bestand) {
+  const naam = bestand.name.toLowerCase();
 
-  const file = document.getElementById("videoFile").files[0];
+  if (naam.endsWith(".mp4")) return "video/mp4";
+  if (naam.endsWith(".mkv")) return "video/x-matroska";
+  if (naam.endsWith(".webm")) return "video/webm";
+  if (naam.endsWith(".srt")) return "application/x-subrip";
 
-  if (!file) {
-    message.textContent = "Selecteer eerst een videobestand.";
+  return null;
+}
+
+async function uploadBestand(soort) {
+  const isVideo = soort === "video";
+
+  const input = document.getElementById(
+    isVideo ? "videoFile" : "subtitleFile"
+  );
+
+  const button = document.getElementById(
+    isVideo ? "uploadVideoButton" : "uploadSubtitleButton"
+  );
+
+  const bestand = input.files[0];
+
+  if (!bestand) {
+    melding("Selecteer eerst een bestand.");
     return;
   }
 
-  const allowedTypes = [
-    "video/mp4",
-    "video/webm",
-    "video/x-matroska"
-  ];
+  const type = bestandstype(bestand);
 
-  if (!allowedTypes.includes(file.type)) {
-    message.textContent =
-      "Dit videoformaat wordt niet ondersteund.";
+  if (!type || (isVideo && type === "application/x-subrip") ||
+      (!isVideo && type !== "application/x-subrip")) {
+    melding("Dit bestandstype is niet toegestaan.");
     return;
   }
 
-  const button = document.getElementById("uploadButton");
   button.disabled = true;
-  message.textContent = "Upload voorbereiden...";
 
   try {
-    const response = await fetch("/api/r2", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + accessToken
-      },
-      body: JSON.stringify({
-        filename: file.name,
-        contentType: file.type
-      })
+    melding("Upload wordt voorbereid...");
+
+    const result = await apiAanvraag({
+      action: "upload",
+      filename: bestand.name,
+      contentType: type
     });
 
-    const result = await response.json();
+    melding("Bestand wordt naar Cloudflare R2 geüpload...");
 
-    if (!response.ok) {
-      throw new Error(result.error || "Upload voorbereiden mislukt.");
-    }
-
-    message.textContent = "Video wordt geüpload...";
-
-    const upload = await fetch(result.uploadUrl, {
+    const response = await fetch(result.uploadUrl, {
       method: "PUT",
       headers: {
-        "Content-Type": file.type
+        "Content-Type": type
       },
-      body: file
+      body: bestand
     });
 
-    if (!upload.ok) {
-      throw new Error("Upload naar Cloudflare R2 mislukt.");
+    if (!response.ok) {
+      throw new Error(
+        "Upload mislukt. Controleer de R2 CORS-instellingen."
+      );
     }
 
-    message.textContent = "Video succesvol geüpload.";
-    document.getElementById("videoFile").value = "";
+    melding("Bestand succesvol geüpload: " + bestand.name);
+
+    input.value = "";
 
     await laadVideos();
 
   } catch (error) {
-    message.textContent = "Fout: " + error.message;
+    melding("Fout: " + error.message);
   } finally {
     button.disabled = false;
   }
 }
 
 async function laadVideos() {
-  if (!await controleerLogin()) return;
+  try {
+    melding("Bestanden ophalen uit Cloudflare R2...");
 
-  document.getElementById("videoList").textContent =
-    "De videolijst is nog niet aangesloten op de opslag.";
+    const result = await apiAanvraag({
+      action: "list"
+    });
 
-  message.textContent =
-    "Uploaden is voorbereid. De lijst en videospeler worden in de volgende stap gekoppeld.";
+    bestanden = result.files || [];
+
+    const lijst = document.getElementById("videoList");
+    lijst.replaceChildren();
+
+    const videos = bestanden.filter(file =>
+      /\.(mp4|mkv|webm)$/i.test(file.filename)
+    );
+
+    if (videos.length === 0) {
+      lijst.textContent = "Er zijn nog geen video's opgeslagen.";
+      melding("Opslag gecontroleerd. Nog geen video's gevonden.");
+      return;
+    }
+
+    videos.forEach(file => {
+      const item = document.createElement("div");
+      item.className = "video-item";
+
+      const naam = document.createElement("strong");
+      naam.textContent = file.filename;
+
+      const grootte = document.createElement("p");
+      grootte.className = "small";
+      grootte.textContent =
+        "Grootte: " + (file.size / 1048576).toFixed(2) + " MB";
+
+      const knop = document.createElement("button");
+      knop.textContent = "Afspelen";
+      knop.addEventListener("click", () => speelVideo(file));
+
+      item.append(naam, grootte, knop);
+      lijst.appendChild(item);
+    });
+
+    melding(videos.length + " video('s) gevonden in Cloudflare R2.");
+
+  } catch (error) {
+    melding("Fout bij ophalen: " + error.message);
+  }
 }
 
-controleerLogin();
+function basisNaam(naam) {
+  return naam.replace(/\.[^.]+$/, "").toLowerCase();
+}
+
+function verwijderOndertitels() {
+  player.querySelectorAll("track").forEach(track => track.remove());
+
+  if (subtitleObjectUrl) {
+    URL.revokeObjectURL(subtitleObjectUrl);
+    subtitleObjectUrl = null;
+  }
+
+  document.getElementById("subtitleInfo").textContent = "";
+}
+
+async function speelVideo(file) {
+  try {
+    verwijderOndertitels();
+
+    document.getElementById("currentVideo").textContent =
+      "Nu geselecteerd: " + file.filename;
+
+    player.pause();
+    player.src = file.url;
+    player.load();
+
+    const videoBasis = basisNaam(file.filename);
+
+    const subtitle = bestanden.find(item =>
+      /\.srt$/i.test(item.filename) &&
+      basisNaam(item.filename) === videoBasis
+    );
+
+    if (subtitle) {
+      melding("Video geladen. Ondertitels ophalen...");
+
+      const response = await fetch(subtitle.url);
+
+      if (!response.ok) {
+        throw new Error("Ondertitels konden niet worden opgehaald.");
+      }
+
+      let srt = await response.text();
+
+      srt = srt.replace(/^\uFEFF/, "");
+
+      const vtt = "WEBVTT\n\n" +
+        srt.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+
+      subtitleObjectUrl = URL.createObjectURL(
+        new Blob([vtt], { type: "text/vtt" })
+      );
+
+      const track = document.createElement("track");
+      track.kind = "subtitles";
+      track.label = "Nederlands";
+      track.srclang = "nl";
+      track.src = subtitleObjectUrl;
+      track.default = true;
+
+      player.appendChild(track);
+
+      track.addEventListener("load", () => {
+        if (player.textTracks.length) {
+          player.textTracks[0].mode = "showing";
+        }
+      });
+
+      document.getElementById("subtitleInfo").textContent =
+        "Ondertitels gevonden: " + subtitle.filename;
+
+    } else {
+      document.getElementById("subtitleInfo").textContent =
+        "Geen bijpassend SRT-bestand gevonden.";
+    }
+
+    melding("Video klaar om af te spelen.");
+
+  } catch (error) {
+    melding("Fout bij afspelen: " + error.message);
+  }
+}
+
+controleerLogin().then(geldig => {
+  if (geldig) {
+    laadVideos();
+  }
+});
 </script>
 
 </body>
