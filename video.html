@@ -89,6 +89,13 @@
       border-radius: 8px;
     }
 
+    .progressBlock {
+      margin-top: 15px;
+      padding: 12px;
+      background: white;
+      border-radius: 7px;
+    }
+
     .progressBackground {
       width: 100%;
       height: 22px;
@@ -98,20 +105,20 @@
       margin: 12px 0;
     }
 
-    #progressBar {
+    .progressBar {
       width: 0%;
       height: 100%;
       background: #16a34a;
       transition: width 0.2s;
     }
 
-    #progressPercent {
+    .progressPercent {
       font-size: 22px;
       font-weight: bold;
       color: #1769aa;
     }
 
-    #progressDetails {
+    .progressDetails {
       font-size: 13px;
       color: #555;
     }
@@ -158,15 +165,38 @@
     </p>
   </div>
 
-  <div id="progressArea">
-    <strong id="progressFilename">Upload bezig...</strong>
+  <!-- AFZONDERLIJKE VOORTGANGSBALKJES -->
 
-    <div class="progressBackground">
-      <div id="progressBar"></div>
+  <div id="progressArea">
+
+    <h2>Uploadvoortgang</h2>
+
+    <div class="progressBlock">
+      <strong id="videoProgressFilename">Video: nog geen upload gestart</strong>
+
+      <div class="progressBackground">
+        <div id="videoProgressBar" class="progressBar"></div>
+      </div>
+
+      <div id="videoProgressPercent" class="progressPercent">0%</div>
+      <p id="videoProgressDetails" class="progressDetails">
+        0 MB van 0 MB verzonden
+      </p>
     </div>
 
-    <div id="progressPercent">0%</div>
-    <p id="progressDetails">0 MB van 0 MB verzonden</p>
+    <div class="progressBlock">
+      <strong id="subtitleProgressFilename">SRT: nog geen upload gestart</strong>
+
+      <div class="progressBackground">
+        <div id="subtitleProgressBar" class="progressBar"></div>
+      </div>
+
+      <div id="subtitleProgressPercent" class="progressPercent">0%</div>
+      <p id="subtitleProgressDetails" class="progressDetails">
+        0 MB van 0 MB verzonden
+      </p>
+    </div>
+
   </div>
 
   <div class="section">
@@ -267,7 +297,30 @@ function bestandstype(bestand) {
   return null;
 }
 
-function uploadMetVoortgang(url, bestand, type) {
+/* VOORTGANG PER BESTAND */
+
+function toonVoortgang(soort, bestand, percentage, verzonden, totaal) {
+  const prefix = soort === "video" ? "video" : "subtitle";
+
+  document.getElementById(prefix + "ProgressFilename").textContent =
+    (soort === "video" ? "Video: " : "SRT-ondertitels: ") + bestand.name;
+
+  document.getElementById(prefix + "ProgressBar").style.width =
+    percentage + "%";
+
+  document.getElementById(prefix + "ProgressPercent").textContent =
+    percentage + "%";
+
+  document.getElementById(prefix + "ProgressDetails").textContent =
+    (verzonden / 1048576).toFixed(2) +
+    " MB van " +
+    (totaal / 1048576).toFixed(2) +
+    " MB verzonden";
+}
+
+/* UPLOAD MET VOORTGANG */
+
+function uploadMetVoortgang(url, bestand, type, soort) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
 
@@ -281,21 +334,25 @@ function uploadMetVoortgang(url, bestand, type) {
         (event.loaded / event.total) * 100
       );
 
-      const verzonden = (event.loaded / 1048576).toFixed(2);
-      const totaal = (event.total / 1048576).toFixed(2);
-
-      document.getElementById("progressBar").style.width =
-        percentage + "%";
-
-      document.getElementById("progressPercent").textContent =
-        percentage + "%";
-
-      document.getElementById("progressDetails").textContent =
-        verzonden + " MB van " + totaal + " MB verzonden";
+      toonVoortgang(
+        soort,
+        bestand,
+        percentage,
+        event.loaded,
+        event.total
+      );
     });
 
     xhr.addEventListener("load", () => {
       if (xhr.status >= 200 && xhr.status < 300) {
+        toonVoortgang(
+          soort,
+          bestand,
+          100,
+          bestand.size,
+          bestand.size
+        );
+
         resolve();
       } else {
         reject(new Error(
@@ -318,6 +375,8 @@ function uploadMetVoortgang(url, bestand, type) {
   });
 }
 
+/* BESTAND UPLOADEN */
+
 async function uploadBestand(soort) {
   const isVideo = soort === "video";
 
@@ -338,26 +397,20 @@ async function uploadBestand(soort) {
 
   const type = bestandstype(bestand);
 
-  if (!type ||
-      (isVideo && type === "application/x-subrip") ||
-      (!isVideo && type !== "application/x-subrip")) {
+  if (
+    !type ||
+    (isVideo && type === "application/x-subrip") ||
+    (!isVideo && type !== "application/x-subrip")
+  ) {
     melding("Dit bestandstype is niet toegestaan.");
     return;
   }
 
   button.disabled = true;
 
-  const progressArea = document.getElementById("progressArea");
-  progressArea.style.display = "block";
+  document.getElementById("progressArea").style.display = "block";
 
-  document.getElementById("progressFilename").textContent =
-    bestand.name;
-
-  document.getElementById("progressBar").style.width = "0%";
-  document.getElementById("progressPercent").textContent = "0%";
-
-  document.getElementById("progressDetails").textContent =
-    "0 MB van " + (bestand.size / 1048576).toFixed(2) + " MB verzonden";
+  toonVoortgang(soort, bestand, 0, 0, bestand.size);
 
   try {
     melding("Upload wordt voorbereid...");
@@ -368,12 +421,18 @@ async function uploadBestand(soort) {
       contentType: type
     });
 
-    melding("Bestand wordt geüpload...");
+    melding(
+      isVideo
+        ? "Video wordt geüpload..."
+        : "SRT-ondertitels worden geüpload..."
+    );
 
-    await uploadMetVoortgang(result.uploadUrl, bestand, type);
-
-    document.getElementById("progressBar").style.width = "100%";
-    document.getElementById("progressPercent").textContent = "100%";
+    await uploadMetVoortgang(
+      result.uploadUrl,
+      bestand,
+      type,
+      soort
+    );
 
     melding("Bestand succesvol geüpload: " + bestand.name);
 
@@ -387,6 +446,8 @@ async function uploadBestand(soort) {
     button.disabled = false;
   }
 }
+
+/* VIDEOLIJST OPHALEN */
 
 async function laadVideos() {
   try {
@@ -438,6 +499,8 @@ async function laadVideos() {
   }
 }
 
+/* ONDERTITELS */
+
 function basisNaam(naam) {
   return naam.replace(/\.[^.]+$/, "").toLowerCase();
 }
@@ -452,6 +515,8 @@ function verwijderOndertitels() {
 
   document.getElementById("subtitleInfo").textContent = "";
 }
+
+/* VIDEO AFSPELEN */
 
 async function speelVideo(file) {
   try {
@@ -519,6 +584,8 @@ async function speelVideo(file) {
     melding("Fout bij afspelen: " + error.message);
   }
 }
+
+/* START */
 
 controleerLogin().then(geldig => {
   if (geldig) {
