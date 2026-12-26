@@ -1,4 +1,11 @@
-const { S3Client, PutObjectCommand } = require("@aws-sdk/client-s3");
+
+const {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  ListObjectsV2Command
+} = require("@aws-sdk/client-s3");
+
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 
 const s3 = new S3Client({
@@ -6,23 +13,40 @@ const s3 = new S3Client({
   endpoint: process.env.R2_ENDPOINT,
   credentials: {
     accessKeyId: process.env.R2_ACCESS_KEY_ID,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-  },
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY
+  }
 });
+
+const allowedTypes = {
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mkv: "video/x-matroska",
+  srt: "application/x-subrip"
+};
+
+function getContentType(filename) {
+  const extension = filename.split(".").pop().toLowerCase();
+  return allowedTypes[extension] || null;
+}
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
+    return res.status(405).json({
+      error: "Method not allowed"
+    });
   }
 
   try {
+    // Controleer de Supabase-aanmelding
     const authorization = req.headers.authorization || "";
     const token = authorization.startsWith("Bearer ")
       ? authorization.slice(7)
       : "";
 
     if (!token) {
-      return res.status(401).json({ error: "Niet ingelogd" });
+      return res.status(401).json({
+        error: "Niet ingelogd"
+      });
     }
 
     const authResponse = await fetch(
@@ -30,55 +54,109 @@ module.exports = async (req, res) => {
       {
         headers: {
           apikey: process.env.SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${token}`,
-        },
+          Authorization: `Bearer ${token}`
+        }
       }
     );
 
     if (!authResponse.ok) {
-      return res.status(401).json({ error: "Ongeldige login" });
+      return res.status(401).json({
+        error: "Ongeldige login"
+      });
     }
 
     const user = await authResponse.json();
+    const prefix = `${user.id}/`;
 
-    const { filename, contentType } = req.body || {};
+    const { action = "upload", filename, contentType } = req.body || {};
 
-    if (
-      typeof filename !== "string" ||
-      !/^[a-zA-Z0-9._-]{1,150}$/.test(filename) ||
-      typeof contentType !== "string" ||
-      ![
-        "video/mp4",
-        "video/webm",
-        "video/x-matroska",
-        "application/x-subrip",
-        "text/plain"
-      ].includes(contentType)
-    ) {
-      return res.status(400).json({ error: "Ongeldige bestandsgegevens" });
+    // VIDEO'S EN ONDERTITELS OPHALEN
+    if (action === "list") {
+      const result = await s3.send(
+        new ListObjectsV2Command({
+          Bucket: process.env.R2_BUCKET_NAME,
+          Prefix: prefix,
+          MaxKeys: 1000
+        })
+      );
+
+      const files = await Promise.all(
+        (result.Contents || []).map(async (item) => {
+          const name = item.Key.slice(prefix.length);
+          const type = getContentType(name);
+
+          const downloadUrl = await getSignedUrl(
+            s3,
+            new GetObjectCommand({
+              Bucket: process.env.R2_BUCKET_NAME,
+              Key: item.Key
+            }),
+            { expiresIn: 3600 }
+          );
+
+          return {
+            filename: name,
+            contentType: type || "application/octet-stream",
+            size: item.Size,
+            url: downloadUrl
+          };
+        })
+      );
+
+      return res.status(200).json({ files });
     }
 
-    const key = `${user.id}/${filename}`;
+    // UPLOADLINK AANMAKEN
+    if (action === "upload") {
+      if (
+        typeof filename !== "string" ||
+        filename.length < 1 ||
+        filename.length > 150 ||
+        filename.includes("/") ||
+        filename.includes("\\") ||
+        filename === "." ||
+        filename === ".."
+      ) {
+        return res.status(400).json({
+          error: "Ongeldige bestandsnaam"
+        });
+      }
 
-    const command = new PutObjectCommand({
-      Bucket: process.env.R2_BUCKET_NAME,
-      Key: key,
-      ContentType: contentType,
-    });
+      const expectedType = getContentType(filename);
 
-    const uploadUrl = await getSignedUrl(s3, command, {
-      expiresIn: 300,
-    });
+      if (!expectedType || contentType !== expectedType) {
+        return res.status(400).json({
+          error: "Bestandstype niet toegestaan"
+        });
+      }
 
-    return res.status(200).json({
-      uploadUrl,
-      filename: key,
+      const key = `${prefix}${filename}`;
+
+      const command = new PutObjectCommand({
+        Bucket: process.env.R2_BUCKET_NAME,
+        Key: key,
+        ContentType: expectedType
+      });
+
+      const uploadUrl = await getSignedUrl(s3, command, {
+        expiresIn: 300
+      });
+
+      return res.status(200).json({
+        uploadUrl,
+        filename
+      });
+    }
+
+    return res.status(400).json({
+      error: "Onbekende actie"
     });
 
   } catch (error) {
-    console.error("R2 upload error:", error);
+    console.error("R2 error:", error);
+
     return res.status(500).json({
-      error: "Upload voorbereiden mislukt"
+      error: "Cloudflare R2 bewerking mislukt"
     });
   }
 };
