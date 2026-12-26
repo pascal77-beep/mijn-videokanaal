@@ -1,38 +1,221 @@
 <!DOCTYPE html>
 <html lang="nl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mijn Videokanaal</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mijn Videokanaal</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f2f2f2;
+      margin: 0;
+      padding: 20px;
+      color: #222;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: auto;
+      background: white;
+      padding: 25px;
+      border-radius: 12px;
+    }
+
+    h1 { color: #1769aa; }
+
+    button {
+      background: #1769aa;
+      color: white;
+      border: 0;
+      padding: 12px 18px;
+      border-radius: 5px;
+      cursor: pointer;
+      margin: 5px 0;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    input {
+      display: block;
+      margin: 12px 0;
+      padding: 10px;
+      max-width: 100%;
+    }
+
+    video {
+      width: 100%;
+      max-height: 500px;
+      background: black;
+      margin-top: 15px;
+    }
+
+    #message {
+      margin-top: 15px;
+      white-space: pre-wrap;
+    }
+
+    .video-item {
+      padding: 12px;
+      border-bottom: 1px solid #ddd;
+    }
+  </style>
 </head>
 
 <body>
+<div class="container">
 
-    <h1>Mijn Videokanaal</h1>
+  <h1>Mijn Videokanaal</h1>
+  <p>Welkom bij je persoonlijke videokanaal.</p>
 
-    <p>U bent succesvol ingelogd.</p>
+  <button onclick="uitloggen()">Uitloggen</button>
 
-    <button onclick="uitloggen()">Uitloggen</button>
+  <hr>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <h2>Video uploaden</h2>
+  <input type="file" id="videoFile" accept="video/mp4,video/webm,video/x-matroska">
 
-    <script>
-        const SUPABASE_URL =
-            "https://daqdsshqbzosahwtkitv.supabase.co";
+  <button id="uploadButton" onclick="uploadVideo()">
+    Video uploaden
+  </button>
 
-        const SUPABASE_KEY =
-            sb_publishable_Mwy9xJ3Fib7Md-IvEdinwg_7JbcB3tC;
+  <hr>
 
-        const { createClient } = supabase;
+  <h2>Mijn video's</h2>
+  <button onclick="laadVideos()">Vernieuwen</button>
 
-        const supabaseClient =
-            createClient(SUPABASE_URL, SUPABASE_KEY);
+  <div id="videoList">
+    De videolijst wordt voorbereid.
+  </div>
 
-        async function uitloggen() {
-            await supabaseClient.auth.signOut();
-            window.location.href = "index.html";
-        }
-    </script>
+  <h2>Videospeler</h2>
+  <video id="player" controls playsinline></video>
+
+  <div id="message"></div>
+
+</div>
+
+<script>
+const SUPABASE_URL =
+  "https://daqdsshqbzosahwtkitv.supabase.co";
+
+const SUPABASE_KEY =
+  "sb_publishable_Mwy9xJ3Fib7Md-IvEdinwg_7JbcB3tC";
+
+const { createClient } = supabase;
+
+const supabaseClient =
+  createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const message = document.getElementById("message");
+
+let accessToken = null;
+
+async function controleerLogin() {
+  const { data, error } = await supabaseClient.auth.getSession();
+
+  if (error || !data.session) {
+    window.location.href = "index.html";
+    return false;
+  }
+
+  accessToken = data.session.access_token;
+  return true;
+}
+
+async function uitloggen() {
+  await supabaseClient.auth.signOut();
+  window.location.href = "index.html";
+}
+
+async function uploadVideo() {
+  if (!await controleerLogin()) return;
+
+  const file = document.getElementById("videoFile").files[0];
+
+  if (!file) {
+    message.textContent = "Selecteer eerst een videobestand.";
+    return;
+  }
+
+  const allowedTypes = [
+    "video/mp4",
+    "video/webm",
+    "video/x-matroska"
+  ];
+
+  if (!allowedTypes.includes(file.type)) {
+    message.textContent =
+      "Dit videoformaat wordt niet ondersteund.";
+    return;
+  }
+
+  const button = document.getElementById("uploadButton");
+  button.disabled = true;
+  message.textContent = "Upload voorbereiden...";
+
+  try {
+    const response = await fetch("/api/r2", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + accessToken
+      },
+      body: JSON.stringify({
+        filename: file.name,
+        contentType: file.type
+      })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Upload voorbereiden mislukt.");
+    }
+
+    message.textContent = "Video wordt geüpload...";
+
+    const upload = await fetch(result.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": file.type
+      },
+      body: file
+    });
+
+    if (!upload.ok) {
+      throw new Error("Upload naar Cloudflare R2 mislukt.");
+    }
+
+    message.textContent = "Video succesvol geüpload.";
+    document.getElementById("videoFile").value = "";
+
+    await laadVideos();
+
+  } catch (error) {
+    message.textContent = "Fout: " + error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function laadVideos() {
+  if (!await controleerLogin()) return;
+
+  document.getElementById("videoList").textContent =
+    "De videolijst is nog niet aangesloten op de opslag.";
+
+  message.textContent =
+    "Uploaden is voorbereid. De lijst en videospeler worden in de volgende stap gekoppeld.";
+}
+
+controleerLogin();
+</script>
 
 </body>
 </html>
