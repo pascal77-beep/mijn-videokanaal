@@ -26,19 +26,18 @@ jobs:
             --token "$VERCEL_TOKEN" \
             --non-interactive > usage.json
 
-      - name: Inspect JSON structure
+      - name: Inspect allowances
         run: |
           node -e '
           const fs = require("fs");
           const data = JSON.parse(fs.readFileSync("usage.json", "utf8"));
 
           console.log("VERCEL VERBINDING GESLAAGD");
-          console.log("Beschikbare velden:", Object.keys(data));
+          console.log("Plan:", JSON.stringify(data.plan));
           console.log("Periode:", JSON.stringify(data.period));
           console.log("Team:", data.context);
-          console.log("Aantal diensten:",
-            Array.isArray(data.services) ? data.services.length : "Geen services-array");
-          console.log("Totals aanwezig:", Boolean(data.totals));
+          console.log("Allowances:");
+          console.log(JSON.stringify(data.allowances, null, 2));
           '
 
       - name: Remove temporary data
