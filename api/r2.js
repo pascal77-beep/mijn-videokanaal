@@ -91,7 +91,7 @@ module.exports = async (req, res) => {
               Bucket: process.env.R2_BUCKET_NAME,
               Key: item.Key
             }),
-            { expiresIn: 3600 }
+            { expiresIn: 86400 }
           );
 
           return {
