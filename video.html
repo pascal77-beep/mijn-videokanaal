@@ -60,6 +60,13 @@
       padding: 13px;
       border-bottom: 1px solid #ddd;
       overflow-wrap: anywhere;
+      border-radius: 7px;
+      margin-bottom: 6px;
+    }
+
+    .video-item.active {
+      background: #e8f2fb;
+      border-left: 4px solid #1769aa;
     }
 
     .section {
@@ -137,12 +144,18 @@
   <div class="section">
     <h2>Video uploaden</h2>
 
-    <p>Selecteer een videobestand.</p>
+    <p>Selecteer één of meerdere videobestanden.
+       Ze worden één voor één geüpload.</p>
 
-    <input type="file" id="videoFile" accept=".mp4,.mkv,.webm">
+    <input
+      type="file"
+      id="videoFile"
+      accept=".mp4,.mkv,.webm"
+      multiple
+    >
 
     <button id="uploadVideoButton" onclick="uploadBestand('video')">
-      Video uploaden
+      Geselecteerde video's uploaden
     </button>
 
     <p class="small">Ondersteund: MP4, MKV en WebM.</p>
@@ -151,12 +164,18 @@
   <div class="section">
     <h2>Ondertitels uploaden</h2>
 
-    <p>Selecteer een SRT-bestand.</p>
+    <p>Selecteer één of meerdere SRT-bestanden.
+       Ook deze worden één voor één geüpload.</p>
 
-    <input type="file" id="subtitleFile" accept=".srt">
+    <input
+      type="file"
+      id="subtitleFile"
+      accept=".srt"
+      multiple
+    >
 
     <button id="uploadSubtitleButton" onclick="uploadBestand('subtitle')">
-      Ondertitels uploaden
+      Geselecteerde ondertitels uploaden
     </button>
 
     <p class="small">
@@ -172,26 +191,32 @@
     <h2>Uploadvoortgang</h2>
 
     <div class="progressBlock">
-      <strong id="videoProgressFilename">Video: nog geen upload gestart</strong>
+      <strong id="videoProgressFilename">
+        Video: nog geen upload gestart
+      </strong>
 
       <div class="progressBackground">
         <div id="videoProgressBar" class="progressBar"></div>
       </div>
 
       <div id="videoProgressPercent" class="progressPercent">0%</div>
+
       <p id="videoProgressDetails" class="progressDetails">
         0 MB van 0 MB verzonden
       </p>
     </div>
 
     <div class="progressBlock">
-      <strong id="subtitleProgressFilename">SRT: nog geen upload gestart</strong>
+      <strong id="subtitleProgressFilename">
+        SRT: nog geen upload gestart
+      </strong>
 
       <div class="progressBackground">
         <div id="subtitleProgressBar" class="progressBar"></div>
       </div>
 
       <div id="subtitleProgressPercent" class="progressPercent">0%</div>
+
       <p id="subtitleProgressDetails" class="progressDetails">
         0 MB van 0 MB verzonden
       </p>
@@ -199,13 +224,23 @@
 
   </div>
 
-  <div class="section">
-    <h2>Mijn video's</h2>
+  <!-- AFSPEELLIJST -->
 
-    <button onclick="laadVideos()">Lijst vernieuwen</button>
+  <div class="section">
+    <h2>Mijn afspeellijst</h2>
+
+    <p class="small">
+      Klik zelf op een video om die af te spelen.
+      Na afloop stopt de speler.
+      De volgende video start niet automatisch.
+    </p>
+
+    <button onclick="laadVideos()">Afspeellijst vernieuwen</button>
 
     <div id="videoList">Video's worden geladen...</div>
   </div>
+
+  <!-- VIDEOSPELER -->
 
   <div class="section">
     <h2>Videospeler</h2>
@@ -239,6 +274,8 @@ const player = document.getElementById("player");
 let accessToken = null;
 let bestanden = [];
 let subtitleObjectUrl = null;
+let uploadBezig = false;
+let huidigeVideoNaam = null;
 
 function melding(tekst) {
   message.textContent = tekst;
@@ -299,11 +336,19 @@ function bestandstype(bestand) {
 
 /* VOORTGANG PER BESTAND */
 
-function toonVoortgang(soort, bestand, percentage, verzonden, totaal) {
+function toonVoortgang(
+  soort,
+  bestand,
+  percentage,
+  verzonden,
+  totaal,
+  wachtrijInfo = ""
+) {
   const prefix = soort === "video" ? "video" : "subtitle";
 
   document.getElementById(prefix + "ProgressFilename").textContent =
-    (soort === "video" ? "Video: " : "SRT-ondertitels: ") + bestand.name;
+    (soort === "video" ? "Video: " : "SRT-ondertitels: ") +
+    bestand.name;
 
   document.getElementById(prefix + "ProgressBar").style.width =
     percentage + "%";
@@ -315,12 +360,13 @@ function toonVoortgang(soort, bestand, percentage, verzonden, totaal) {
     (verzonden / 1048576).toFixed(2) +
     " MB van " +
     (totaal / 1048576).toFixed(2) +
-    " MB verzonden";
+    " MB verzonden" +
+    (wachtrijInfo ? " — " + wachtrijInfo : "");
 }
 
 /* UPLOAD MET VOORTGANG */
 
-function uploadMetVoortgang(url, bestand, type, soort) {
+function uploadMetVoortgang(url, bestand, type, soort, wachtrijInfo) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
 
@@ -339,7 +385,8 @@ function uploadMetVoortgang(url, bestand, type, soort) {
         bestand,
         percentage,
         event.loaded,
-        event.total
+        event.total,
+        wachtrijInfo
       );
     });
 
@@ -350,7 +397,8 @@ function uploadMetVoortgang(url, bestand, type, soort) {
           bestand,
           100,
           bestand.size,
-          bestand.size
+          bestand.size,
+          wachtrijInfo
         );
 
         resolve();
@@ -375,79 +423,140 @@ function uploadMetVoortgang(url, bestand, type, soort) {
   });
 }
 
-/* BESTAND UPLOADEN */
+/* MEERDERE BESTANDEN ÉÉN VOOR ÉÉN UPLOADEN */
 
 async function uploadBestand(soort) {
+  if (uploadBezig) {
+    melding("Er loopt al een upload. Wacht tot die klaar is.");
+    return;
+  }
+
   const isVideo = soort === "video";
 
   const input = document.getElementById(
     isVideo ? "videoFile" : "subtitleFile"
   );
 
-  const button = document.getElementById(
-    isVideo ? "uploadVideoButton" : "uploadSubtitleButton"
-  );
+  const bestandenVoorUpload = Array.from(input.files || []);
 
-  const bestand = input.files[0];
-
-  if (!bestand) {
-    melding("Selecteer eerst een bestand.");
+  if (bestandenVoorUpload.length === 0) {
+    melding("Selecteer eerst één of meerdere bestanden.");
     return;
   }
 
-  const type = bestandstype(bestand);
+  // Controleer alle bestanden vóór de eerste upload.
+  for (const bestand of bestandenVoorUpload) {
+    const type = bestandstype(bestand);
 
-  if (
-    !type ||
-    (isVideo && type === "application/x-subrip") ||
-    (!isVideo && type !== "application/x-subrip")
-  ) {
-    melding("Dit bestandstype is niet toegestaan.");
-    return;
+    if (
+      !type ||
+      (isVideo && type === "application/x-subrip") ||
+      (!isVideo && type !== "application/x-subrip")
+    ) {
+      melding(
+        "Niet toegestaan bestandstype: " + bestand.name +
+        ". Er is nog niets geüpload."
+      );
+      return;
+    }
   }
 
-  button.disabled = true;
+  uploadBezig = true;
+
+  const videoButton = document.getElementById("uploadVideoButton");
+  const subtitleButton = document.getElementById("uploadSubtitleButton");
+
+  videoButton.disabled = true;
+  subtitleButton.disabled = true;
+
+  document.getElementById("videoFile").disabled = true;
+  document.getElementById("subtitleFile").disabled = true;
 
   document.getElementById("progressArea").style.display = "block";
 
-  toonVoortgang(soort, bestand, 0, 0, bestand.size);
+  let geslaagd = 0;
+  const mislukt = [];
 
   try {
-    melding("Upload wordt voorbereid...");
+    for (let index = 0; index < bestandenVoorUpload.length; index++) {
+      const bestand = bestandenVoorUpload[index];
+      const type = bestandstype(bestand);
 
-    const result = await apiAanvraag({
-      action: "upload",
-      filename: bestand.name,
-      contentType: type
-    });
+      const wachtrijInfo =
+        "Bestand " + (index + 1) +
+        " van " + bestandenVoorUpload.length;
 
-    melding(
-      isVideo
-        ? "Video wordt geüpload..."
-        : "SRT-ondertitels worden geüpload..."
-    );
+      toonVoortgang(
+        soort,
+        bestand,
+        0,
+        0,
+        bestand.size,
+        wachtrijInfo
+      );
 
-    await uploadMetVoortgang(
-      result.uploadUrl,
-      bestand,
-      type,
-      soort
-    );
+      melding(
+        "Upload voorbereiden: " + bestand.name +
+        " (" + wachtrijInfo + ")"
+      );
 
-    melding("Bestand succesvol geüpload: " + bestand.name);
+      try {
+        const result = await apiAanvraag({
+          action: "upload",
+          filename: bestand.name,
+          contentType: type
+        });
+
+        melding(
+          (isVideo ? "Video" : "SRT-ondertitels") +
+          " uploaden: " + bestand.name +
+          " (" + wachtrijInfo + ")"
+        );
+
+        await uploadMetVoortgang(
+          result.uploadUrl,
+          bestand,
+          type,
+          soort,
+          wachtrijInfo
+        );
+
+        geslaagd++;
+
+      } catch (error) {
+        mislukt.push(bestand.name + ": " + error.message);
+      }
+    }
 
     input.value = "";
 
     await laadVideos();
 
-  } catch (error) {
-    melding("Fout: " + error.message);
+    if (mislukt.length === 0) {
+      melding(
+        geslaagd + " bestand(en) succesvol geüpload. " +
+        "De afspeellijst is bijgewerkt."
+      );
+    } else {
+      melding(
+        geslaagd + " bestand(en) succesvol geüpload. " +
+        mislukt.length + " bestand(en) mislukt:\n" +
+        mislukt.join("\n")
+      );
+    }
+
   } finally {
-    button.disabled = false;
+    uploadBezig = false;
+
+    videoButton.disabled = false;
+    subtitleButton.disabled = false;
+
+    document.getElementById("videoFile").disabled = false;
+    document.getElementById("subtitleFile").disabled = false;
   }
 }
 
-/* VIDEOLIJST OPHALEN */
+/* AFSPEELLIJST OPHALEN */
 
 async function laadVideos() {
   try {
@@ -475,6 +584,11 @@ async function laadVideos() {
     videos.forEach(file => {
       const item = document.createElement("div");
       item.className = "video-item";
+      item.dataset.filename = file.filename;
+
+      if (file.filename === huidigeVideoNaam) {
+        item.classList.add("active");
+      }
 
       const naam = document.createElement("strong");
       naam.textContent = file.filename;
@@ -492,7 +606,9 @@ async function laadVideos() {
       lijst.appendChild(item);
     });
 
-    melding(videos.length + " video('s) gevonden in Cloudflare R2.");
+    melding(
+      videos.length + " video('s) gevonden in Cloudflare R2."
+    );
 
   } catch (error) {
     melding("Fout bij ophalen: " + error.message);
@@ -520,6 +636,15 @@ function verwijderOndertitels() {
 
 async function speelVideo(file) {
   try {
+    huidigeVideoNaam = file.filename;
+
+    document.querySelectorAll(".video-item").forEach(item => {
+      item.classList.toggle(
+        "active",
+        item.dataset.filename === huidigeVideoNaam
+      );
+    });
+
     verwijderOndertitels();
 
     document.getElementById("currentVideo").textContent =
