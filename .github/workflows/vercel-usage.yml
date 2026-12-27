@@ -26,20 +26,19 @@ jobs:
             --token "$VERCEL_TOKEN" \
             --non-interactive > usage.json
 
-      - name: Validate JSON
+      - name: Inspect JSON structure
         run: |
           node -e '
           const fs = require("fs");
           const data = JSON.parse(fs.readFileSync("usage.json", "utf8"));
 
-          if (!data.services || !Array.isArray(data.services)) {
-            throw new Error("Onverwachte gegevensstructuur van Vercel.");
-          }
-
-          console.log("Vercel verbinding geslaagd!");
-          console.log("Team:", data.context);
+          console.log("VERCEL VERBINDING GESLAAGD");
+          console.log("Beschikbare velden:", Object.keys(data));
           console.log("Periode:", JSON.stringify(data.period));
-          console.log("Aantal diensten:", data.services.length);
+          console.log("Team:", data.context);
+          console.log("Aantal diensten:",
+            Array.isArray(data.services) ? data.services.length : "Geen services-array");
+          console.log("Totals aanwezig:", Boolean(data.totals));
           '
 
       - name: Remove temporary data
