@@ -1,5 +1,4 @@
-
-name: Vercel Usage Test
+name: Vercel Usage Monitor
 
 on:
   workflow_dispatch:
@@ -26,19 +25,51 @@ jobs:
             --token "$VERCEL_TOKEN" \
             --non-interactive > usage.json
 
-      - name: Inspect allowances
+      - name: Check usage data
         run: |
           node -e '
           const fs = require("fs");
           const data = JSON.parse(fs.readFileSync("usage.json", "utf8"));
-
-          console.log("VERCEL VERBINDING GESLAAGD");
-          console.log("Plan:", JSON.stringify(data.plan));
-          console.log("Periode:", JSON.stringify(data.period));
-          console.log("Team:", data.context);
-          console.log("Allowances:");
-          console.log(JSON.stringify(data.allowances, null, 2));
+          console.log("Vercel-verbinding geslaagd");
+          console.log("Plan:", data.plan);
+          console.log("Aantal gebruiksgegevens:", data.allowances.length);
           '
+
+      - name: Install Cloudflare upload package
+        run: npm install --no-save @aws-sdk/client-s3
+
+      - name: Upload usage to Cloudflare R2
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+
+          const client = new S3Client({
+            region: "auto",
+            endpoint: process.env.R2_ENDPOINT,
+            credentials: {
+              accessKeyId: process.env.R2_ACCESS_KEY_ID,
+              secretAccessKey: process.env.R2_SECRET_ACCESS_KEY
+            }
+          });
+
+          const body = fs.readFileSync("usage.json");
+
+          await client.send(new PutObjectCommand({
+            Bucket: process.env.R2_BUCKET_NAME,
+            Key: "usage/vercel-usage.json",
+            Body: body,
+            ContentType: "application/json",
+            CacheControl: "no-store"
+          }));
+
+          console.log("Vercel-gebruiksgegevens opgeslagen in Cloudflare R2.");
+          NODE
 
       - name: Remove temporary data
         if: always()
