@@ -14,7 +14,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Retrieve Vercel usage
         env:
@@ -22,20 +22,25 @@ jobs:
         run: |
           npx --yes vercel@latest billing usage \
             --json \
-            --scope pascal \
+            --scope team_kTcPf61M9olHG2LprUiEeI1b \
             --token "$VERCEL_TOKEN" \
             --non-interactive > usage.json
 
       - name: Validate JSON
         run: |
-          node -e "
-          const fs = require('fs');
-          const data = JSON.parse(fs.readFileSync('usage.json', 'utf8'));
-          console.log('Vercel verbinding geslaagd.');
-          console.log('Periode:', data.period);
-          console.log('Team:', data.context);
-          console.log('Aantal diensten:', data.services.length);
-          "
+          node -e '
+          const fs = require("fs");
+          const data = JSON.parse(fs.readFileSync("usage.json", "utf8"));
+
+          if (!data.services || !Array.isArray(data.services)) {
+            throw new Error("Onverwachte gegevensstructuur van Vercel.");
+          }
+
+          console.log("Vercel verbinding geslaagd!");
+          console.log("Team:", data.context);
+          console.log("Periode:", JSON.stringify(data.period));
+          console.log("Aantal diensten:", data.services.length);
+          '
 
       - name: Remove temporary data
         if: always()
