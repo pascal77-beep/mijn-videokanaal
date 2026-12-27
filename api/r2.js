@@ -88,6 +88,24 @@ module.exports = async (req, res) => {
       contentType
     } = req.body || {};
 
+    // VERCEL-GEBRUIKSGEGEVENS OPHALEN
+    if (action === "getUsage") {
+      const result = await s3.send(
+        new GetObjectCommand({
+          Bucket: process.env.R2_BUCKET_NAME,
+          Key: "usage/vercel-usage.json"
+        })
+      );
+
+      const body = await result.Body.transformToString();
+      const usage = JSON.parse(body);
+
+      return res.status(200).json({
+        success: true,
+        usage
+      });
+    }
+
     // VIDEO'S EN ONDERTITELS OPHALEN
     if (action === "list") {
       const result = await s3.send(
