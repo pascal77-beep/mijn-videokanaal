@@ -3,7 +3,8 @@ const {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
-  ListObjectsV2Command
+  ListObjectsV2Command,
+  DeleteObjectCommand
 } = require("@aws-sdk/client-s3");
 
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
@@ -27,6 +28,19 @@ const allowedTypes = {
 function getContentType(filename) {
   const extension = filename.split(".").pop().toLowerCase();
   return allowedTypes[extension] || null;
+}
+
+function geldigeBestandsnaam(filename) {
+  return (
+    typeof filename === "string" &&
+    filename.length >= 1 &&
+    filename.length <= 150 &&
+    !filename.includes("/") &&
+    !filename.includes("\\") &&
+    filename !== "." &&
+    filename !== ".." &&
+    getContentType(filename) !== null
+  );
 }
 
 module.exports = async (req, res) => {
@@ -68,7 +82,11 @@ module.exports = async (req, res) => {
     const user = await authResponse.json();
     const prefix = `${user.id}/`;
 
-    const { action = "upload", filename, contentType } = req.body || {};
+    const {
+      action = "upload",
+      filename,
+      contentType
+    } = req.body || {};
 
     // VIDEO'S EN ONDERTITELS OPHALEN
     if (action === "list") {
@@ -106,17 +124,33 @@ module.exports = async (req, res) => {
       return res.status(200).json({ files });
     }
 
+    // BESTAND DEFINITIEF VERWIJDEREN UIT R2
+    if (action === "delete") {
+      if (!geldigeBestandsnaam(filename)) {
+        return res.status(400).json({
+          error: "Ongeldige bestandsnaam"
+        });
+      }
+
+      const key = `${prefix}${filename}`;
+
+      await s3.send(
+        new DeleteObjectCommand({
+          Bucket: process.env.R2_BUCKET_NAME,
+          Key: key
+        })
+      );
+
+      return res.status(200).json({
+        success: true,
+        filename,
+        message: "Bestand verwijderd uit Cloudflare R2."
+      });
+    }
+
     // UPLOADLINK AANMAKEN
     if (action === "upload") {
-      if (
-        typeof filename !== "string" ||
-        filename.length < 1 ||
-        filename.length > 150 ||
-        filename.includes("/") ||
-        filename.includes("\\") ||
-        filename === "." ||
-        filename === ".."
-      ) {
+      if (!geldigeBestandsnaam(filename)) {
         return res.status(400).json({
           error: "Ongeldige bestandsnaam"
         });
@@ -124,7 +158,7 @@ module.exports = async (req, res) => {
 
       const expectedType = getContentType(filename);
 
-      if (!expectedType || contentType !== expectedType) {
+      if (contentType !== expectedType) {
         return res.status(400).json({
           error: "Bestandstype niet toegestaan"
         });
