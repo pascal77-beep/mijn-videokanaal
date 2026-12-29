@@ -120,8 +120,8 @@ module.exports = async (req, res) => {
           const name = item.Key.slice(prefix.length);
           const type = getContentType(name);
 
-          // Gewone link voor afspelen en ondertitels ophalen
-          const playUrl = await getSignedUrl(
+          // Gewone URL voor afspelen en ondertitels
+          const url = await getSignedUrl(
             s3,
             new GetObjectCommand({
               Bucket: process.env.R2_BUCKET_NAME,
@@ -130,19 +130,14 @@ module.exports = async (req, res) => {
             { expiresIn: 86400 }
           );
 
-          // Aparte downloadlink met oorspronkelijke bestandsnaam
-          const safeFilename = name.replace(/["\\]/g, "_");
-
-          const disposition =
-            `attachment; filename="${safeFilename}"; ` +
-            `filename*=UTF-8''${encodeURIComponent(name)}`;
-
+          // Aparte URL die de browser als download behandelt
           const downloadUrl = await getSignedUrl(
             s3,
             new GetObjectCommand({
               Bucket: process.env.R2_BUCKET_NAME,
               Key: item.Key,
-              ResponseContentDisposition: disposition
+              ResponseContentDisposition:
+                `attachment; filename="${name}"`
             }),
             { expiresIn: 86400 }
           );
@@ -151,7 +146,7 @@ module.exports = async (req, res) => {
             filename: name,
             contentType: type || "application/octet-stream",
             size: item.Size,
-            url: playUrl,
+            url,
             downloadUrl
           };
         })
