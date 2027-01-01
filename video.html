@@ -1024,15 +1024,15 @@ function toonOpslag() {
     (gb > 10 ? " (boven de gratis limiet)" : "");
 }
 
-const laadVoorOpslag = laadVideos;
-laadVideos = async function () {
-  await laadVoorOpslag();
-  if (message.textContent.startsWith("Fout bij ophalen")) {
-    document.getElementById("r2Tekst").textContent = "Opslag niet beschikbaar.";
-  } else {
-    toonOpslag();
-  }
-};
+// Bijwerken telkens de ondertitellijst opnieuw wordt opgebouwd
+const ondertitelLijst = document.getElementById("subtitleList");
+new MutationObserver(toonOpslag)
+  .observe(ondertitelLijst, { childList: true });
+
+// Was de lijst al geladen voordat dit script startte?
+if (ondertitelLijst.textContent !== "Ondertitels worden geladen...") {
+  toonOpslag();
+}
 </script>
 
 </body>
