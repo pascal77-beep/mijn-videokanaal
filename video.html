@@ -257,6 +257,13 @@
   </div>
 
   <div class="section">
+    <h2>R2-opslag gebruikt</h2>
+    <p class="small">Jouw bestanden tegenover de 10 GB gratis opslag van Cloudflare R2.</p>
+    <div class="progressBackground"><div id="r2Bar" class="progressBar"></div></div>
+    <div id="r2Tekst" class="progressDetails">Opslag wordt berekend...</div>
+  </div>
+
+  <div class="section">
     <h2>Vercel-verbruik</h2>
     <p class="small">Verbruik tegenover de Hobby-limieten. De gegevens worden één keer per dag bijgewerkt.</p>
     <div id="usageList">Verbruik wordt geladen...</div>
@@ -1001,6 +1008,31 @@ async function laadVerbruik() {
 controleerLogin().then(geldig => {
   if (geldig) laadVerbruik();
 });
+</script>
+
+<script>
+function toonOpslag() {
+  const gb = bestanden.reduce((som, b) => som + (b.size || 0), 0) / 1e9;
+  const procent = gb / 10 * 100;
+  const balk = document.getElementById("r2Bar");
+  balk.style.width = Math.min(procent, 100) + "%";
+  balk.style.background =
+    procent >= 90 ? "#c62828" : procent >= 70 ? "#e08600" : "#16a34a";
+  const getal = n => n.toLocaleString("nl-BE", { maximumFractionDigits: 2 });
+  document.getElementById("r2Tekst").textContent =
+    getal(procent) + "% gebruikt: " + getal(gb) + " van 10 GB" +
+    (gb > 10 ? " (boven de gratis limiet)" : "");
+}
+
+const laadVoorOpslag = laadVideos;
+laadVideos = async function () {
+  await laadVoorOpslag();
+  if (message.textContent.startsWith("Fout bij ophalen")) {
+    document.getElementById("r2Tekst").textContent = "Opslag niet beschikbaar.";
+  } else {
+    toonOpslag();
+  }
+};
 </script>
 
 </body>
