@@ -256,6 +256,12 @@
     <p class="small" id="subtitleInfo"></p>
   </div>
 
+  <div class="section">
+    <h2>Vercel-verbruik</h2>
+    <p class="small">Verbruik tegenover de Hobby-limieten. De gegevens worden één keer per dag bijgewerkt.</p>
+    <div id="usageList">Verbruik wordt geladen...</div>
+  </div>
+
   <div id="message">Verbinden met je videokanaal...</div>
 
 </div>
@@ -949,6 +955,51 @@ window.addEventListener("beforeunload", event => {
     event.preventDefault();
     event.returnValue = "";
   }
+});
+</script>
+
+<script>
+async function laadVerbruik() {
+  const lijst = document.getElementById("usageList");
+  try {
+    const { usage } = await apiAanvraag({ action: "getUsage" });
+    const limieten = usage.allowances || [];
+    if (!limieten.length) throw new Error("Geen limieten in de gegevens.");
+    const getal = n => Number(n).toLocaleString("nl-BE", { maximumFractionDigits: 2 });
+
+    lijst.replaceChildren();
+    limieten.forEach(a => {
+      const procent = Number(a.percentUsed) || 0;
+      const blok = document.createElement("div");
+      blok.className = "progressBlock";
+
+      const titel = document.createElement("strong");
+      titel.textContent = a.name;
+
+      const achter = document.createElement("div");
+      achter.className = "progressBackground";
+      const balk = document.createElement("div");
+      balk.className = "progressBar";
+      balk.style.width = Math.min(procent, 100) + "%";
+      balk.style.background =
+        procent >= 90 ? "#c62828" : procent >= 70 ? "#e08600" : "#16a34a";
+      achter.appendChild(balk);
+
+      const tekst = document.createElement("div");
+      tekst.className = "progressDetails";
+      tekst.textContent = getal(procent) + "% gebruikt: " +
+        getal(a.used) + " van " + getal(a.limit) + " " + (a.unit || "");
+
+      blok.append(titel, achter, tekst);
+      lijst.appendChild(blok);
+    });
+  } catch (error) {
+    lijst.textContent = "Verbruik niet beschikbaar: " + error.message;
+  }
+}
+
+controleerLogin().then(geldig => {
+  if (geldig) laadVerbruik();
 });
 </script>
 
