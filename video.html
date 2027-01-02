@@ -1077,5 +1077,55 @@ async function naarTv() {
 </script>
 <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
 
+<script>
+async function downloadVideo(file) {
+  // Andere browsers dan Chrome/Edge: gewone download
+  if (!window.showSaveFilePicker) {
+    window.location.href = file.downloadUrl;
+    return;
+  }
+  let doel;
+  try {
+    const keuzeBestand = await window.showSaveFilePicker({ suggestedName: file.filename });
+    const response = await fetch(file.downloadUrl);
+    if (!response.ok) throw new Error("HTTP-status " + response.status + ". Vernieuw de lijst.");
+    doel = await keuzeBestand.createWritable();
+
+    let ontvangen = 0, vorige = -1;
+    const teller = new TransformStream({
+      transform(deel, uit) {
+        ontvangen += deel.byteLength;
+        const procent = Math.floor(ontvangen / file.size * 100);
+        if (procent !== vorige) {
+          vorige = procent;
+          melding("Downloaden: " + file.filename + " " + procent + "%");
+        }
+        uit.enqueue(deel);
+      }
+    });
+    await response.body.pipeThrough(teller).pipeTo(doel);
+    melding(file.filename + " is opgeslagen.");
+  } catch (error) {
+    if (error.name !== "AbortError") melding("Downloaden mislukt: " + error.message);
+  }
+}
+
+function voegDownloadknoppenToe() {
+  document.querySelectorAll("#videoList .video-item").forEach(item => {
+    if (item.querySelector(".downloadButton")) return;
+    const file = bestanden.find(b => b.filename === item.dataset.filename);
+    if (!file || !file.downloadUrl) return;
+    const knop = document.createElement("button");
+    knop.className = "downloadButton";
+    knop.textContent = "Downloaden";
+    knop.addEventListener("click", () => downloadVideo(file));
+    item.querySelector(".deleteButton").before(knop);
+  });
+}
+new MutationObserver(voegDownloadknoppenToe)
+  .observe(document.getElementById("videoList"), { childList: true });
+voegDownloadknoppenToe();
+</script>
+
 </body>
 </html>
