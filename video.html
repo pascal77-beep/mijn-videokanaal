@@ -253,6 +253,9 @@
 
     <video id="player" controls playsinline></video>
 
+    <button id="castButton" onclick="naarTv()" disabled>Afspelen op tv (Chromecast)</button>
+    <p class="small" id="castInfo">Werkt in Chrome of Edge, met tv en toestel op hetzelfde wifinetwerk. Ondertitels gaan nog niet mee.</p>
+
     <p class="small" id="subtitleInfo"></p>
   </div>
 
@@ -1034,6 +1037,45 @@ if (ondertitelLijst.textContent !== "Ondertitels worden geladen...") {
   toonOpslag();
 }
 </script>
+
+<script>
+window["__onGCastApiAvailable"] = beschikbaar => {
+  if (!beschikbaar) return;
+  cast.framework.CastContext.getInstance().setOptions({
+    receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+    autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+  });
+  document.getElementById("castButton").disabled = false;
+};
+
+async function naarTv() {
+  const file = bestanden.find(b => b.filename === huidigeVideoNaam);
+  if (!file) {
+    melding("Kies eerst een video in de afspeellijst.");
+    return;
+  }
+  try {
+    const context = cast.framework.CastContext.getInstance();
+    if (!context.getCurrentSession()) await context.requestSession();
+
+    const media = new chrome.cast.media.MediaInfo(
+      file.url, bestandstype({ name: file.filename }));
+    media.metadata = new chrome.cast.media.GenericMediaMetadata();
+    media.metadata.title = file.filename;
+
+    const opdracht = new chrome.cast.media.LoadRequest(media);
+    opdracht.currentTime = player.currentTime || 0;
+    await context.getCurrentSession().loadMedia(opdracht);
+
+    player.pause();
+    melding("Video speelt op je tv.");
+  } catch (error) {
+    if (error === "cancel") return;
+    melding("Casten mislukt: " + (error.code || error.message || error));
+  }
+}
+</script>
+<script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
 
 </body>
 </html>
